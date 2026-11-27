@@ -1,0 +1,669 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public profile for community discovery, social posts, and care directory.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "handle": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_]+$" },
+        "role": { "type": "string", "enum": ["member", "doctor", "supervisor"] },
+        "verified": { "type": "boolean" },
+        "accountStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "revoked"] },
+        "secretCodeId": { "type": "string", "maxLength": 40, "pattern": "^[A-Z0-9_-]{4,40}$" },
+        "bio": { "type": "string", "maxLength": 300 },
+        "organization": { "type": "string", "maxLength": 120 },
+        "sobrietyDays": { "type": "number" },
+        "complianceStatus": { "type": "string", "enum": ["VERIFIED SAFE", "DUE SOON", "MISSED PUNCH-IN", "TOUGH MOMENT ALERT", "DEVICE GUARD FLAG"] },
+        "assignedDoctorId": { "type": "string", "maxLength": 128 },
+        "assignedSupervisorId": { "type": "string", "maxLength": 128 },
+        "pendingWelfareMessage": { "type": "string", "maxLength": 400 },
+        "pairedWearable": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "handle", "role", "verified", "createdAt", "updatedAt"]
+    },
+    "MemberIntake": {
+      "title": "MemberIntake",
+      "description": "Personalized onboarding recovery questionnaire answered during Member registration and reviewed exclusively by Super-Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "substanceFocus": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sleepSchedule": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "overnightStruggles": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "primaryTriggers": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "homeAddress": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "emergencyPhone": { "type": "string", "maxLength": 32 },
+        "preferredDeviceName": { "type": "string", "maxLength": 80 },
+        "trustedAllyName": { "type": "string", "maxLength": 80 },
+        "trustedAllyPhone": { "type": "string", "maxLength": 32 },
+        "assignedClinicianName": { "type": "string", "maxLength": 80 },
+        "welfareResponderUnit": { "type": "string", "maxLength": 120 },
+        "welfareOptInConsent": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "revoked"] },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "displayName", "email", "substanceFocus", "sleepSchedule",
+        "overnightStruggles", "primaryTriggers", "homeAddress", "status", "submittedAt"
+      ]
+    },
+    "PrivateUserInfo": {
+      "title": "PrivateUserInfo",
+      "description": "PII user record restricted strictly to the owning user and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["member", "doctor", "supervisor"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "InstitutionalCode": {
+      "title": "InstitutionalCode",
+      "description": "Super-Admin managed secret security codes for authorized Hospitals/Rehabs and Police Stations.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[A-Z0-9_-]{4,40}$" },
+        "institutionName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "facilityType": { "type": "string", "enum": ["hospital", "police_station"] },
+        "targetRole": { "type": "string", "enum": ["doctor", "supervisor"] },
+        "active": { "type": "boolean" },
+        "createdByEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "institutionName", "facilityType", "targetRole", "active", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Credential proof submission for Doctor/Therapist or Police/Welfare Officer accounts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "applicantEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "requestedRole": { "type": "string", "enum": ["doctor", "supervisor"] },
+        "credentialNumber": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "organization": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "secretCodeId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[A-Z0-9_-]{4,40}$" },
+        "proofFileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "proofFileSize": { "type": "number" },
+        "proofNotes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "revoked"] },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "applicantName", "applicantEmail", "requestedRole", "credentialNumber", "organization", "proofFileName", "proofFileSize", "status", "submittedAt"]
+    },
+    "SocialPost": {
+      "title": "SocialPost",
+      "description": "Real user-created wellness journey reflection or milestone post.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "topic": { "type": "string", "enum": ["Milestone", "Reflection", "Gratitude", "Support Needed"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorHandle", "topic", "content", "likesCount", "commentsCount", "createdAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment on a community wellness post.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorHandle", "content", "createdAt"]
+    },
+    "WellnessGroup": {
+      "title": "WellnessGroup",
+      "description": "User-created wellness support group.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "focus": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "memberCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "focus", "description", "creatorId", "creatorName", "memberCount", "createdAt"]
+    },
+    "GroupMember": {
+      "title": "GroupMember",
+      "description": "Membership record inside a wellness group.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "joinedAt"]
+    },
+    "GroupMessage": {
+      "title": "GroupMessage",
+      "description": "Message inside a user-created wellness group.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderHandle": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "senderHandle", "text", "createdAt"]
+    },
+    "DirectChat": {
+      "title": "DirectChat",
+      "description": "1-on-1 personal chat thread between two real users.",
+      "type": "object",
+      "properties": {
+        "participantA": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantB": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantAName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "participantBName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastMessage": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantA", "participantB", "participantAName", "participantBName", "lastMessage", "updatedAt", "createdAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Individual message inside a 1-on-1 chat.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "text", "createdAt"]
+    },
+    "PunchIn": {
+      "title": "PunchIn",
+      "description": "Daily safety punch-in entry with mood, craving, and voice transcript.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedDoctorId": { "type": "string", "maxLength": 128 },
+        "mood": { "type": "number" },
+        "craving": { "type": "number" },
+        "transcript": { "type": "string", "maxLength": 1500 },
+        "dateLabel": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "mood", "craving", "transcript", "dateLabel", "createdAt"]
+    },
+    "RiskAlert": {
+      "title": "RiskAlert",
+      "description": "Privacy-preserving risk alert metadata without raw private messages.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedDoctorId": { "type": "string", "maxLength": 128 },
+        "assignedSupervisorId": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "enum": ["TOUGH_MOMENT", "DEVICE_GUARD", "PUNCH_IN_MISSED", "OVERDOSE_VITALS"] },
+        "riskLevel": { "type": "string", "enum": ["LOW", "MODERATE", "HIGH"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "metadataSummary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED"] },
+        "resolvedBy": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "source", "riskLevel", "category", "metadataSummary", "status", "createdAt"]
+    },
+    "WelfareCheck": {
+      "title": "WelfareCheck",
+      "description": "Supervisor welfare verification log entry.",
+      "type": "object",
+      "properties": {
+        "targetUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUserName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "supervisorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supervisorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 500 },
+        "acknowledged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUserId", "targetUserName", "supervisorId", "supervisorName", "action", "note", "acknowledged", "createdAt"]
+    },
+    "SessionNote": {
+      "title": "SessionNote",
+      "description": "Clinical consultation note recorded by an assigned doctor.",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "callType": { "type": "string", "enum": ["voice", "video"] },
+        "durationSeconds": { "type": "number" },
+        "note": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "patientName", "authorId", "authorName", "callType", "durationSeconds", "note", "createdAt"]
+    },
+    "UserQuestState": {
+      "title": "UserQuestState",
+      "description": "Personal daily quest & wellness game completion state per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "completedIds": { "type": "array" },
+        "streakCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "completedIds", "streakCount", "updatedAt"]
+    },
+    "UserSafety": {
+      "title": "UserSafety",
+      "description": "PII-isolated live GPS location (family-only by default, doctor/police consent & crisis gated), residential address, inactivity timer, and police welfare dispatch record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedDoctorId": { "type": "string", "maxLength": 128 },
+        "assignedSupervisorId": { "type": "string", "maxLength": 128 },
+        "guardianEmail": { "type": "string", "maxLength": 160 },
+        "homeAddress": { "type": "string", "maxLength": 300 },
+        "emergencyPhone": { "type": "string", "maxLength": 32 },
+        "liveLocationEnabled": { "type": "boolean" },
+        "memberShareLocationWithDoctor": { "type": "boolean" },
+        "memberShareLocationWithPolice": { "type": "boolean" },
+        "guardianCrisisShareToDoctor": { "type": "boolean" },
+        "guardianCrisisShareToPolice": { "type": "boolean" },
+        "doctorLocationAccess": { "type": "boolean" },
+        "policeLocationAccess": { "type": "boolean" },
+        "guardianCrisisNote": { "type": "string", "maxLength": 200 },
+        "guardianCrisisUpdatedAt": { "type": "string", "maxLength": 64 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "locationAccuracy": { "type": "number" },
+        "locationUpdatedAt": { "type": "string", "format": "date-time" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "lastResponseAt": { "type": "string", "format": "date-time" },
+        "inactivityThresholdHours": { "type": "number" },
+        "policeDispatchStatus": { "type": "string", "enum": ["NONE", "PENDING_CHECK", "DISPATCHED"] },
+        "policeDispatchReason": { "type": "string", "maxLength": 400 },
+        "policeDispatchedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "userName", "homeAddress", "liveLocationEnabled", "lastActiveAt", "lastResponseAt", "inactivityThresholdHours", "policeDispatchStatus", "createdAt", "updatedAt"]
+    },
+    "RecoveryPlan": {
+      "title": "RecoveryPlan",
+      "description": "Personalised de-addiction recovery plan generated from member manual inputs and tracked milestones.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedDoctorId": { "type": "string", "maxLength": 128 },
+        "substanceFocus": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "personalGoal": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "triggers": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "preferredPoliceNumber": { "type": "string", "maxLength": 32 },
+        "dailySchedule": { "type": "array" },
+        "cravingProtocol": { "type": "array" },
+        "weeklyMilestones": { "type": "array" },
+        "affirmation": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "substanceFocus", "personalGoal", "triggers", "dailySchedule", "cravingProtocol", "weeklyMilestones", "affirmation", "createdAt", "updatedAt"]
+    },
+    "AnonymousPoliceReport": {
+      "title": "AnonymousPoliceReport",
+      "description": "Zero-PII anonymous substance source report routed to a police tip number and optionally a verified officer.",
+      "type": "object",
+      "properties": {
+        "routedOfficerId": { "type": "string", "maxLength": 128 },
+        "targetPoliceNumber": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "sourceLocation": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "sourceChannel": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "detailsSummary": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["SUBMITTED", "REVIEWED"] },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["routedOfficerId", "targetPoliceNumber", "sourceLocation", "sourceChannel", "detailsSummary", "status", "createdAt"]
+    },
+    "ConsentSettings": {
+      "title": "ConsentSettings",
+      "description": "User-controlled privacy, opt-in clinician/police location sharing, and guardian crisis override matrix.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sharedDoctorId": { "type": "string", "maxLength": 128 },
+        "shareTelemetryWithDoctor": { "type": "boolean" },
+        "shareSleepWithDoctor": { "type": "boolean" },
+        "shareWithdrawalWithDoctor": { "type": "boolean" },
+        "shareTriggersWithDoctor": { "type": "boolean" },
+        "shareMatWithDoctor": { "type": "boolean" },
+        "liveLocationOptIn": { "type": "boolean" },
+        "shareLiveLocationWithDoctor": { "type": "boolean" },
+        "shareLiveLocationWithPolice": { "type": "boolean" },
+        "guardianCrisisShareToDoctor": { "type": "boolean" },
+        "guardianCrisisShareToPolice": { "type": "boolean" },
+        "guardianCrisisNote": { "type": "string", "maxLength": 200 },
+        "guardianCrisisUpdatedAt": { "type": "string", "maxLength": 64 },
+        "guardianName": { "type": "string", "maxLength": 80 },
+        "guardianEmail": { "type": "string", "maxLength": 160 },
+        "guardianShareMilestones": { "type": "boolean" },
+        "guardianShareMoodSummary": { "type": "boolean" },
+        "guardianShareHealthSummary": { "type": "boolean" },
+        "supportContactName": { "type": "string", "maxLength": 80 },
+        "supportContactPhone": { "type": "string", "maxLength": 32 },
+        "welfareOptInConsent": { "type": "boolean" },
+        "trustedAllyName": { "type": "string", "maxLength": 80 },
+        "trustedAllyPhone": { "type": "string", "maxLength": 32 },
+        "assignedClinicianName": { "type": "string", "maxLength": 80 },
+        "welfareResponderUnit": { "type": "string", "maxLength": 120 },
+        "registeredWelfareAddress": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "sharedDoctorId",
+        "shareTelemetryWithDoctor",
+        "shareSleepWithDoctor",
+        "shareWithdrawalWithDoctor",
+        "shareTriggersWithDoctor",
+        "shareMatWithDoctor",
+        "liveLocationOptIn",
+        "guardianShareMilestones",
+        "guardianShareMoodSummary",
+        "guardianShareHealthSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BiometricLog": {
+      "title": "BiometricLog",
+      "description": "Wearable biometric snapshot evaluated against 14-day baseline and confounders.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sharedDoctorId": { "type": "string", "maxLength": 128 },
+        "hr": { "type": "number" },
+        "baselineHr": { "type": "number" },
+        "hrv": { "type": "number" },
+        "baselineHrv": { "type": "number" },
+        "eda": { "type": "number" },
+        "spo2": { "type": "number" },
+        "respRate": { "type": "number" },
+        "sleepHours": { "type": "number" },
+        "remSleepPct": { "type": "number" },
+        "baselineRemPct": { "type": "number" },
+        "skinTempDev": { "type": "number" },
+        "stepsPerMin": { "type": "number" },
+        "imuTremor": { "type": "number" },
+        "alertTier": { "type": "string", "enum": ["TIER_0_NORMAL", "TIER_1_SOFT_CHECKIN", "TIER_2_RELAPSE_RISK", "TIER_3_CRITICAL_EMERGENCY"] },
+        "confounderFlag": { "type": "string", "enum": ["NONE", "NORMAL_ACTIVITY", "POSSIBLE_ILLNESS_CONFOUNDER"] },
+        "flaggedMetrics": { "type": "array" },
+        "sleepFragmentation": { "type": "number" },
+        "overnightHrRisePct": { "type": "number" },
+        "overnightHrvDropPct": { "type": "number" },
+        "overnightSpo2Shift": { "type": "number" },
+        "overnightRespShift": { "type": "number" },
+        "deviceName": { "type": "string", "maxLength": 80 },
+        "assessmentSummary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "dateLabel": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "userName", "sharedDoctorId", "hr", "baselineHr", "hrv", "baselineHrv",
+        "eda", "spo2", "respRate", "sleepHours", "remSleepPct", "baselineRemPct",
+        "skinTempDev", "stepsPerMin", "imuTremor", "alertTier", "confounderFlag",
+        "flaggedMetrics", "assessmentSummary", "dateLabel", "createdAt"
+      ]
+    },
+    "WithdrawalLog": {
+      "title": "WithdrawalLog",
+      "description": "Self-reported and wearable-assisted withdrawal symptoms correlated with time since last use.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sharedDoctorId": { "type": "string", "maxLength": 128 },
+        "tremorScore": { "type": "number" },
+        "hrBpm": { "type": "number" },
+        "tempCelsius": { "type": "number" },
+        "nauseaLevel": { "type": "number" },
+        "hoursSinceLastUse": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sharedDoctorId", "tremorScore", "hrBpm", "tempCelsius", "nauseaLevel", "hoursSinceLastUse", "createdAt"]
+    },
+    "HighRiskZone": {
+      "title": "HighRiskZone",
+      "description": "User-owned geofence reminder zone evaluated strictly on-device without parental or police surveillance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 240 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "radiusMeters": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "label", "latitude", "longitude", "radiusMeters", "createdAt"]
+    },
+    "TriggerEntry": {
+      "title": "TriggerEntry",
+      "description": "Craving trigger pattern journal entry recording place, mood, and people.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sharedDoctorId": { "type": "string", "maxLength": 128 },
+        "place": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mood": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "people": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "cravingLevel": { "type": "number" },
+        "outcome": { "type": "string", "enum": ["RIDING_WAVE", "GROUNDED", "REACHED_OUT", "SLIPPED"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sharedDoctorId", "place", "mood", "people", "cravingLevel", "outcome", "createdAt"]
+    },
+    "MatMedication": {
+      "title": "MatMedication",
+      "description": "Medication-Assisted Treatment (MAT) schedule and appointment adherence reminder.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sharedDoctorId": { "type": "string", "maxLength": 128 },
+        "medicationName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "dosage": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "scheduleTime": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "nextAppointmentLabel": { "type": "string", "maxLength": 120 },
+        "lastTakenAtIso": { "type": "string", "maxLength": 64 },
+        "missedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["ON_TRACK", "DUE", "MISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sharedDoctorId", "medicationName", "dosage", "scheduleTime", "missedCount", "status", "createdAt", "updatedAt"]
+    },
+    "PoliceRosterEntry": {
+      "title": "PoliceRosterEntry",
+      "description": "Strictly name-only assignment record visible to an assigned verified Police Officer. Contains zero health, biometric, address, GPS, or recovery metrics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedSupervisorId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "assignedSupervisorId", "updatedAt"]
+    },
+    "PoliceEmergencyAlert": {
+      "title": "PoliceEmergencyAlert",
+      "description": "Strict 4-field Stage 3 (48-Hour Missed Check-In) Opt-In Welfare Escalation Alert visible to assigned Police/Welfare Supervisor with zero clinical, chat, or biometric data.",
+      "type": "object",
+      "properties": {
+        "targetUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUserName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedSupervisorId": { "type": "string", "maxLength": 128 },
+        "registeredAddress": { "type": "string", "maxLength": 300 },
+        "trustedAllyContact": { "type": "string", "maxLength": 160 },
+        "optInAuthorized": { "type": "boolean" },
+        "alertLabel": { "type": "string", "enum": ["Unverified 48-Hour Wellness Check-In — Opt-In Authorized"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "DISPATCHED", "COMPLETED"] },
+        "triggeredBy": { "type": "string", "enum": ["STAGE_3_48H_OPT_IN"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "dispatchedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "targetUserId", "targetUserName", "assignedSupervisorId", "registeredAddress",
+        "trustedAllyContact", "optInAuthorized", "alertLabel", "status", "triggeredBy",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public non-PII profiles for community discovery and clinician/member care team directory (Police Supervisors blocked from reading other users)."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/PrivateUserInfo" },
+      "description": "Private PII isolated from public queries."
+    },
+    "/userSafety/{userId}": {
+      "schema": { "$ref": "#/entities/UserSafety" },
+      "description": "PII-isolated home address, live location, and inactivity tracking accessible strictly to owner and admin (blocked from Police Supervisors)."
+    },
+    "/institutionalCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/InstitutionalCode" },
+      "description": "Super-Admin issued Secret Security Codes for Hospital/Rehab and Police Station verification."
+    },
+    "/verificationRequests/{userId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Credential proof records for Doctor and Police/Welfare Officer portals."
+    },
+    "/memberIntakes/{userId}": {
+      "schema": { "$ref": "#/entities/MemberIntake" },
+      "description": "PII-isolated Member onboarding questionnaire gated exclusively for Super-Admin approval."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/SocialPost" },
+      "description": "Real user wellness journey posts."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Per-user post support likes."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments on wellness journey posts."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/WellnessGroup" },
+      "description": "User-created peer wellness groups."
+    },
+    "/groups/{groupId}/members/{userId}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Group membership subcollection."
+    },
+    "/groups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/GroupMessage" },
+      "description": "Group discussion messages."
+    },
+    "/directChats/{chatId}": {
+      "schema": { "$ref": "#/entities/DirectChat" },
+      "description": "1-on-1 personal chat threads between two users."
+    },
+    "/directChats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Messages inside a 1-on-1 personal chat."
+    },
+    "/punchIns/{punchInId}": {
+      "schema": { "$ref": "#/entities/PunchIn" },
+      "description": "Daily safety punch-ins."
+    },
+    "/riskAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/RiskAlert" },
+      "description": "Clinical risk alerts and overdose emergency escalations accessible only to owner, assigned doctor, and admin."
+    },
+    "/welfareChecks/{checkId}": {
+      "schema": { "$ref": "#/entities/WelfareCheck" },
+      "description": "Welfare verification audit logs accessible to owner and admin."
+    },
+    "/policeRoster/{userId}": {
+      "schema": { "$ref": "#/entities/PoliceRosterEntry" },
+      "description": "Name-only roster visible to an assigned verified Police Officer without any health, biometric, or profile metadata."
+    },
+    "/policeEmergencyAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PoliceEmergencyAlert" },
+      "description": "Sanitized Emergency Checking Alerts visible to an assigned verified Police Officer containing only person name and alert status."
+    },
+    "/sessionNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/SessionNote" },
+      "description": "Clinical consultation session notes."
+    },
+    "/userQuests/{userId}": {
+      "schema": { "$ref": "#/entities/UserQuestState" },
+      "description": "Per-user quest completion and wellness game streak."
+    },
+    "/recoveryPlans/{userId}": {
+      "schema": { "$ref": "#/entities/RecoveryPlan" },
+      "description": "Personalised de-addiction recovery plan accessible to owner, assigned doctor, and admin."
+    },
+    "/anonymousPoliceReports/{reportId}": {
+      "schema": { "$ref": "#/entities/AnonymousPoliceReport" },
+      "description": "Zero-PII anonymous drug-source report accessible to admin."
+    },
+    "/consentSettings/{userId}": {
+      "schema": { "$ref": "#/entities/ConsentSettings" },
+      "description": "User-controlled privacy, opt-in clinician/location sharing, and guardian visibility preferences."
+    },
+    "/biometricLogs/{logId}": {
+      "schema": { "$ref": "#/entities/BiometricLog" },
+      "description": "User-owned wearable biometric readings & baseline evaluation logs, shared with doctor only on consent."
+    },
+    "/withdrawalLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WithdrawalLog" },
+      "description": "Withdrawal symptom logs correlated with time since last use, shared with doctor only on consent."
+    },
+    "/highRiskZones/{zoneId}": {
+      "schema": { "$ref": "#/entities/HighRiskZone" },
+      "description": "User-marked geofence reminder zones strictly accessible only to the owning member."
+    },
+    "/triggerJournals/{entryId}": {
+      "schema": { "$ref": "#/entities/TriggerEntry" },
+      "description": "Trigger pattern journal entries (place, mood, people), shared with doctor only on consent."
+    },
+    "/matMedications/{medId}": {
+      "schema": { "$ref": "#/entities/MatMedication" },
+      "description": "MAT medication schedules, appointments, and adherence tracking, shared with doctor only on consent."
+    }
+  }
+}

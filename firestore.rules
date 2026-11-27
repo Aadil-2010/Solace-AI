@@ -1,0 +1,1573 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedEmail() && request.auth.uid == userId;
+    }
+
+    function isValidCodeId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 40 && id.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'tochpublics@gmail.com')
+      );
+    }
+
+    function isAdminList() {
+      return isVerifiedEmail() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'tochpublics@gmail.com';
+    }
+
+    function isApprovedRole(uid, roleName) {
+      return exists(/databases/$(database)/documents/verificationRequests/$(uid)) &&
+        get(/databases/$(database)/documents/verificationRequests/$(uid)).data.status == 'approved' &&
+        get(/databases/$(database)/documents/verificationRequests/$(uid)).data.requestedRole == roleName;
+    }
+
+    function isSupervisorRole() {
+      return isVerifiedEmail() && (
+        isApprovedRole(request.auth.uid, 'supervisor') ||
+        (
+          exists(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.role == 'supervisor'
+        )
+      );
+    }
+
+    function isValidSecretCodeForRole(codeId, targetRole) {
+      return isValidCodeId(codeId) &&
+        exists(/databases/$(database)/documents/institutionalCodes/$(codeId)) &&
+        get(/databases/$(database)/documents/institutionalCodes/$(codeId)).data.active == true &&
+        get(/databases/$(database)/documents/institutionalCodes/$(codeId)).data.targetRole == targetRole;
+    }
+
+    // ---------- Validation Blueprints ----------
+
+    function isValidInstitutionalCode(data, codeId) {
+      return data.keys().hasAll([
+        'code', 'institutionName', 'facilityType', 'targetRole',
+        'active', 'createdByEmail', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'code', 'institutionName', 'facilityType', 'targetRole',
+          'active', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.code == codeId &&
+        isValidCodeId(data.code) &&
+        data.institutionName is string && data.institutionName.size() >= 2 && data.institutionName.size() <= 120 &&
+        data.facilityType in ['hospital', 'police_station'] &&
+        data.targetRole in ['doctor', 'supervisor'] &&
+        (
+          (data.facilityType == 'hospital' && data.targetRole == 'doctor') ||
+          (data.facilityType == 'police_station' && data.targetRole == 'supervisor')
+        ) &&
+        data.active is bool &&
+        data.createdByEmail is string && data.createdByEmail.size() >= 3 && data.createdByEmail.size() <= 160 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPairedWearable(w) {
+      return w is map &&
+        w.keys().hasAll(['deviceId', 'deviceName', 'connected', 'lastSyncAtIso']) &&
+        w.keys().hasOnly(['deviceId', 'deviceName', 'connected', 'batteryPct', 'lastSyncAtIso']) &&
+        w.deviceId is string && w.deviceId.size() >= 1 && w.deviceId.size() <= 128 &&
+        w.deviceName is string && w.deviceName.size() >= 1 && w.deviceName.size() <= 80 &&
+        w.connected is bool &&
+        (!('batteryPct' in w) || (w.batteryPct is number && w.batteryPct >= 0 && w.batteryPct <= 100)) &&
+        w.lastSyncAtIso is string && w.lastSyncAtIso.size() <= 64;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'handle', 'role', 'verified', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'handle', 'role', 'verified', 'accountStatus', 'secretCodeId',
+          'bio', 'organization', 'sobrietyDays', 'complianceStatus', 'assignedDoctorId',
+          'assignedSupervisorId', 'pendingWelfareMessage', 'pairedWearable', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 40 && data.handle.matches('^[a-zA-Z0-9_]+$') &&
+        data.role in ['member', 'doctor', 'supervisor'] &&
+        data.verified is bool &&
+        (!('accountStatus' in data) || data.accountStatus in ['pending', 'approved', 'rejected', 'revoked']) &&
+        (!('secretCodeId' in data) || isValidCodeId(data.secretCodeId)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
+        (!('organization' in data) || (data.organization is string && data.organization.size() <= 120)) &&
+        (!('sobrietyDays' in data) || (data.sobrietyDays is number && data.sobrietyDays >= 0 && data.sobrietyDays <= 50000)) &&
+        (!('complianceStatus' in data) || data.complianceStatus in ['VERIFIED SAFE', 'DUE SOON', 'MISSED PUNCH-IN', 'TOUGH MOMENT ALERT', 'DEVICE GUARD FLAG']) &&
+        (!('assignedDoctorId' in data) || (data.assignedDoctorId is string && data.assignedDoctorId.size() <= 128)) &&
+        (!('assignedSupervisorId' in data) || (data.assignedSupervisorId is string && data.assignedSupervisorId.size() <= 128)) &&
+        (!('pendingWelfareMessage' in data) || (data.pendingWelfareMessage is string && data.pendingWelfareMessage.size() <= 400)) &&
+        (!('pairedWearable' in data) || isValidPairedWearable(data.pairedWearable)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMemberIntake(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'email', 'substanceFocus', 'sleepSchedule',
+        'overnightStruggles', 'primaryTriggers', 'homeAddress', 'status', 'submittedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'substanceFocus', 'sleepSchedule',
+          'overnightStruggles', 'primaryTriggers', 'homeAddress',
+          'emergencyPhone', 'preferredDeviceName', 'trustedAllyName', 'trustedAllyPhone',
+          'assignedClinicianName', 'welfareResponderUnit', 'welfareOptInConsent',
+          'status', 'submittedAt', 'reviewedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.substanceFocus is string && data.substanceFocus.size() >= 2 && data.substanceFocus.size() <= 120 &&
+        data.sleepSchedule is string && data.sleepSchedule.size() >= 2 && data.sleepSchedule.size() <= 120 &&
+        data.overnightStruggles is string && data.overnightStruggles.size() >= 2 && data.overnightStruggles.size() <= 300 &&
+        data.primaryTriggers is string && data.primaryTriggers.size() >= 2 && data.primaryTriggers.size() <= 300 &&
+        data.homeAddress is string && data.homeAddress.size() >= 2 && data.homeAddress.size() <= 300 &&
+        (!('emergencyPhone' in data) || (data.emergencyPhone is string && data.emergencyPhone.size() <= 32)) &&
+        (!('preferredDeviceName' in data) || (data.preferredDeviceName is string && data.preferredDeviceName.size() <= 80)) &&
+        (!('trustedAllyName' in data) || (data.trustedAllyName is string && data.trustedAllyName.size() <= 80)) &&
+        (!('trustedAllyPhone' in data) || (data.trustedAllyPhone is string && data.trustedAllyPhone.size() <= 32)) &&
+        (!('assignedClinicianName' in data) || (data.assignedClinicianName is string && data.assignedClinicianName.size() <= 80)) &&
+        (!('welfareResponderUnit' in data) || (data.welfareResponderUnit is string && data.welfareResponderUnit.size() <= 120)) &&
+        (!('welfareOptInConsent' in data) || data.welfareOptInConsent is bool) &&
+        data.status in ['pending', 'approved', 'rejected', 'revoked'] &&
+        data.submittedAt is timestamp &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    function isValidPrivateUserInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'createdAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role in ['member', 'doctor', 'supervisor'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserSafety(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'userName', 'homeAddress', 'liveLocationEnabled',
+        'lastActiveAt', 'lastResponseAt', 'inactivityThresholdHours',
+        'policeDispatchStatus', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'uid', 'userName', 'assignedDoctorId', 'assignedSupervisorId', 'guardianEmail',
+          'homeAddress', 'emergencyPhone', 'liveLocationEnabled',
+          'memberShareLocationWithDoctor', 'memberShareLocationWithPolice',
+          'guardianCrisisShareToDoctor', 'guardianCrisisShareToPolice',
+          'doctorLocationAccess', 'policeLocationAccess',
+          'guardianCrisisNote', 'guardianCrisisUpdatedAt',
+          'latitude', 'longitude', 'locationAccuracy', 'locationUpdatedAt',
+          'lastActiveAt', 'lastResponseAt', 'inactivityThresholdHours',
+          'policeDispatchStatus', 'policeDispatchReason', 'policeDispatchedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        (!('assignedDoctorId' in data) || (data.assignedDoctorId is string && data.assignedDoctorId.size() <= 128)) &&
+        (!('assignedSupervisorId' in data) || (data.assignedSupervisorId is string && data.assignedSupervisorId.size() <= 128)) &&
+        (!('guardianEmail' in data) || (data.guardianEmail is string && data.guardianEmail.size() <= 160)) &&
+        data.homeAddress is string && data.homeAddress.size() <= 300 &&
+        (!('emergencyPhone' in data) || (data.emergencyPhone is string && data.emergencyPhone.size() <= 32)) &&
+        data.liveLocationEnabled is bool &&
+        (!('memberShareLocationWithDoctor' in data) || data.memberShareLocationWithDoctor is bool) &&
+        (!('memberShareLocationWithPolice' in data) || data.memberShareLocationWithPolice is bool) &&
+        (!('guardianCrisisShareToDoctor' in data) || data.guardianCrisisShareToDoctor is bool) &&
+        (!('guardianCrisisShareToPolice' in data) || data.guardianCrisisShareToPolice is bool) &&
+        (!('doctorLocationAccess' in data) || (
+          data.doctorLocationAccess is bool &&
+          data.doctorLocationAccess == (
+            (('memberShareLocationWithDoctor' in data) && data.memberShareLocationWithDoctor == true) ||
+            (('guardianCrisisShareToDoctor' in data) && data.guardianCrisisShareToDoctor == true)
+          )
+        )) &&
+        (!('policeLocationAccess' in data) || (
+          data.policeLocationAccess is bool &&
+          data.policeLocationAccess == (
+            (('memberShareLocationWithPolice' in data) && data.memberShareLocationWithPolice == true) ||
+            (('guardianCrisisShareToPolice' in data) && data.guardianCrisisShareToPolice == true)
+          )
+        )) &&
+        (!('guardianCrisisNote' in data) || (data.guardianCrisisNote is string && data.guardianCrisisNote.size() <= 240)) &&
+        (!('guardianCrisisUpdatedAt' in data) || (data.guardianCrisisUpdatedAt is string && data.guardianCrisisUpdatedAt.size() <= 64)) &&
+        (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+        (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+        (!('locationAccuracy' in data) || (data.locationAccuracy is number && data.locationAccuracy >= 0 && data.locationAccuracy <= 100000)) &&
+        (!('locationUpdatedAt' in data) || data.locationUpdatedAt is timestamp) &&
+        data.lastActiveAt is timestamp &&
+        data.lastResponseAt is timestamp &&
+        data.inactivityThresholdHours in [24, 48] &&
+        data.policeDispatchStatus in ['NONE', 'PENDING_CHECK', 'DISPATCHED'] &&
+        (!('policeDispatchReason' in data) || (data.policeDispatchReason is string && data.policeDispatchReason.size() <= 400)) &&
+        (!('policeDispatchedAt' in data) || data.policeDispatchedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVerificationRequest(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'applicantName', 'applicantEmail', 'requestedRole',
+        'credentialNumber', 'organization',
+        'proofFileName', 'proofFileSize', 'status', 'submittedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'uid', 'applicantName', 'applicantEmail', 'requestedRole',
+          'credentialNumber', 'organization', 'secretCodeId',
+          'proofFileName', 'proofFileSize', 'proofNotes', 'status', 'submittedAt', 'reviewedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 80 &&
+        data.applicantEmail is string && data.applicantEmail.size() >= 3 && data.applicantEmail.size() <= 160 &&
+        data.requestedRole in ['doctor', 'supervisor'] &&
+        data.credentialNumber is string && data.credentialNumber.size() >= 3 && data.credentialNumber.size() <= 64 &&
+        data.organization is string && data.organization.size() >= 2 && data.organization.size() <= 120 &&
+        (!('secretCodeId' in data) || isValidCodeId(data.secretCodeId)) &&
+        data.proofFileName is string && data.proofFileName.size() >= 1 && data.proofFileName.size() <= 160 &&
+        data.proofFileSize is number && data.proofFileSize >= 0 && data.proofFileSize <= 25000000 &&
+        (!('proofNotes' in data) || (data.proofNotes is string && data.proofNotes.size() <= 500)) &&
+        data.status in ['pending', 'approved', 'rejected', 'revoked'] &&
+        data.submittedAt is timestamp &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'authorHandle', 'topic', 'content', 'likesCount', 'commentsCount', 'createdAt']) &&
+        data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'topic', 'content', 'likesCount', 'commentsCount', 'createdAt']) &&
+        data.authorId is string && isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.authorHandle is string && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 40 &&
+        data.topic in ['Milestone', 'Reflection', 'Gratitude', 'Support Needed'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+        data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 1000000 &&
+        data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 1000000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'authorHandle', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'content', 'createdAt']) &&
+        data.authorId == request.auth.uid &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.authorHandle is string && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 40 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 800 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGroup(data) {
+      return data.keys().hasAll(['name', 'focus', 'description', 'creatorId', 'creatorName', 'memberCount', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'focus', 'description', 'creatorId', 'creatorName', 'memberCount', 'createdAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.focus is string && data.focus.size() >= 2 && data.focus.size() <= 60 &&
+        data.description is string && data.description.size() >= 4 && data.description.size() <= 400 &&
+        data.creatorId is string && isValidId(data.creatorId) &&
+        data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80 &&
+        data.memberCount is number && data.memberCount >= 0 && data.memberCount <= 100000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGroupMember(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'joinedAt']) &&
+        data.keys().hasOnly(['userId', 'displayName', 'joinedAt']) &&
+        data.userId == userId &&
+        isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidGroupMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'senderHandle', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'senderName', 'senderHandle', 'text', 'createdAt']) &&
+        data.senderId == request.auth.uid &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.senderHandle is string && data.senderHandle.size() >= 2 && data.senderHandle.size() <= 40 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDirectChat(data) {
+      return data.keys().hasAll(['participantA', 'participantB', 'participantAName', 'participantBName', 'lastMessage', 'updatedAt', 'createdAt']) &&
+        data.keys().hasOnly(['participantA', 'participantB', 'participantAName', 'participantBName', 'lastMessage', 'updatedAt', 'createdAt']) &&
+        isValidId(data.participantA) &&
+        isValidId(data.participantB) &&
+        data.participantA != data.participantB &&
+        data.participantAName is string && data.participantAName.size() >= 1 && data.participantAName.size() <= 80 &&
+        data.participantBName is string && data.participantBName.size() >= 1 && data.participantBName.size() <= 80 &&
+        data.lastMessage is string && data.lastMessage.size() <= 400 &&
+        data.updatedAt is timestamp &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDirectMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'senderName', 'text', 'createdAt']) &&
+        data.senderId == request.auth.uid &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPunchIn(data) {
+      return data.keys().hasAll(['userId', 'userName', 'mood', 'craving', 'transcript', 'dateLabel', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'userName', 'assignedDoctorId', 'mood', 'craving', 'transcript', 'dateLabel', 'createdAt']) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        (!('assignedDoctorId' in data) || (data.assignedDoctorId is string && data.assignedDoctorId.size() <= 128)) &&
+        data.mood is number && data.mood >= 1 && data.mood <= 10 &&
+        data.craving is number && data.craving >= 1 && data.craving <= 10 &&
+        data.transcript is string && data.transcript.size() <= 1500 &&
+        data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 30 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRiskAlert(data) {
+      return data.keys().hasAll(['userId', 'userName', 'source', 'riskLevel', 'category', 'metadataSummary', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'userName', 'assignedDoctorId', 'assignedSupervisorId', 'source', 'riskLevel', 'category', 'metadataSummary', 'status', 'resolvedBy', 'createdAt', 'resolvedAt']) &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        (!('assignedDoctorId' in data) || (data.assignedDoctorId is string && data.assignedDoctorId.size() <= 128)) &&
+        (!('assignedSupervisorId' in data) || (data.assignedSupervisorId is string && data.assignedSupervisorId.size() <= 128)) &&
+        data.source in ['TOUGH_MOMENT', 'DEVICE_GUARD', 'PUNCH_IN_MISSED', 'OVERDOSE_VITALS'] &&
+        data.riskLevel in ['LOW', 'MODERATE', 'HIGH'] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
+        data.metadataSummary is string && data.metadataSummary.size() >= 1 && data.metadataSummary.size() <= 400 &&
+        data.status in ['OPEN', 'RESOLVED'] &&
+        (!('resolvedBy' in data) || (data.resolvedBy is string && data.resolvedBy.size() <= 80)) &&
+        data.createdAt is timestamp &&
+        (!('resolvedAt' in data) || data.resolvedAt is timestamp);
+    }
+
+    function isValidWelfareCheck(data) {
+      return data.keys().hasAll(['targetUserId', 'targetUserName', 'supervisorId', 'supervisorName', 'action', 'note', 'acknowledged', 'createdAt']) &&
+        data.keys().hasOnly(['targetUserId', 'targetUserName', 'supervisorId', 'supervisorName', 'action', 'note', 'acknowledged', 'createdAt']) &&
+        isValidId(data.targetUserId) &&
+        data.targetUserName is string && data.targetUserName.size() >= 1 && data.targetUserName.size() <= 80 &&
+        isValidId(data.supervisorId) &&
+        data.supervisorName is string && data.supervisorName.size() >= 1 && data.supervisorName.size() <= 80 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+        data.note is string && data.note.size() <= 500 &&
+        data.acknowledged is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSessionNote(data) {
+      return data.keys().hasAll(['patientId', 'patientName', 'authorId', 'authorName', 'callType', 'durationSeconds', 'note', 'createdAt']) &&
+        data.keys().hasOnly(['patientId', 'patientName', 'authorId', 'authorName', 'callType', 'durationSeconds', 'note', 'createdAt']) &&
+        isValidId(data.patientId) &&
+        data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 80 &&
+        data.authorId == request.auth.uid &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.callType in ['voice', 'video'] &&
+        data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+        data.note is string && data.note.size() >= 1 && data.note.size() <= 1200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserQuestState(data, userId) {
+      return data.keys().hasAll(['uid', 'completedIds', 'streakCount', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'completedIds', 'streakCount', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.completedIds is list && data.completedIds.size() <= 20 &&
+        (data.completedIds.size() == 0 || data.completedIds[0] is string) &&
+        data.streakCount is number && data.streakCount >= 0 && data.streakCount <= 50000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRecoveryPlan(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'substanceFocus', 'personalGoal', 'triggers',
+        'dailySchedule', 'cravingProtocol', 'weeklyMilestones',
+        'affirmation', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'uid', 'assignedDoctorId', 'substanceFocus', 'personalGoal', 'triggers',
+          'preferredPoliceNumber', 'dailySchedule', 'cravingProtocol',
+          'weeklyMilestones', 'affirmation', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        (!('assignedDoctorId' in data) || (data.assignedDoctorId is string && data.assignedDoctorId.size() <= 128)) &&
+        data.substanceFocus is string && data.substanceFocus.size() >= 1 && data.substanceFocus.size() <= 120 &&
+        data.personalGoal is string && data.personalGoal.size() >= 1 && data.personalGoal.size() <= 400 &&
+        data.triggers is string && data.triggers.size() >= 1 && data.triggers.size() <= 500 &&
+        (!('preferredPoliceNumber' in data) || (data.preferredPoliceNumber is string && data.preferredPoliceNumber.size() <= 32)) &&
+        data.dailySchedule is list && data.dailySchedule.size() <= 8 &&
+        (data.dailySchedule.size() == 0 || data.dailySchedule[0] is map) &&
+        data.cravingProtocol is list && data.cravingProtocol.size() <= 6 &&
+        (data.cravingProtocol.size() == 0 || data.cravingProtocol[0] is string) &&
+        data.weeklyMilestones is list && data.weeklyMilestones.size() <= 10 &&
+        (data.weeklyMilestones.size() == 0 || data.weeklyMilestones[0] is map) &&
+        data.affirmation is string && data.affirmation.size() >= 1 && data.affirmation.size() <= 400 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnonymousPoliceReport(data) {
+      return data.keys().hasAll([
+        'routedOfficerId', 'targetPoliceNumber', 'sourceLocation',
+        'sourceChannel', 'detailsSummary', 'status', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'routedOfficerId', 'targetPoliceNumber', 'sourceLocation',
+          'sourceChannel', 'detailsSummary', 'status', 'reviewedAt', 'createdAt'
+        ]) &&
+        data.routedOfficerId is string && data.routedOfficerId.size() <= 128 &&
+        data.targetPoliceNumber is string && data.targetPoliceNumber.size() >= 2 && data.targetPoliceNumber.size() <= 32 &&
+        data.sourceLocation is string && data.sourceLocation.size() >= 2 && data.sourceLocation.size() <= 300 &&
+        data.sourceChannel is string && data.sourceChannel.size() >= 1 && data.sourceChannel.size() <= 200 &&
+        data.detailsSummary is string && data.detailsSummary.size() >= 2 && data.detailsSummary.size() <= 1000 &&
+        data.status in ['SUBMITTED', 'REVIEWED'] &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidConsentSettings(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'sharedDoctorId', 'shareTelemetryWithDoctor', 'shareSleepWithDoctor',
+        'shareWithdrawalWithDoctor', 'shareTriggersWithDoctor', 'shareMatWithDoctor',
+        'liveLocationOptIn', 'guardianShareMilestones', 'guardianShareMoodSummary',
+        'guardianShareHealthSummary', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'uid', 'sharedDoctorId', 'shareTelemetryWithDoctor', 'shareSleepWithDoctor',
+          'shareWithdrawalWithDoctor', 'shareTriggersWithDoctor', 'shareMatWithDoctor',
+          'liveLocationOptIn', 'shareLiveLocationWithDoctor', 'shareLiveLocationWithPolice',
+          'guardianCrisisShareToDoctor', 'guardianCrisisShareToPolice',
+          'guardianCrisisNote', 'guardianCrisisUpdatedAt',
+          'guardianName', 'guardianEmail', 'guardianShareMilestones',
+          'guardianShareMoodSummary', 'guardianShareHealthSummary',
+          'supportContactName', 'supportContactPhone',
+          'welfareOptInConsent', 'trustedAllyName', 'trustedAllyPhone',
+          'assignedClinicianName', 'welfareResponderUnit', 'registeredWelfareAddress',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.sharedDoctorId is string && data.sharedDoctorId.size() <= 128 &&
+        data.shareTelemetryWithDoctor is bool &&
+        data.shareSleepWithDoctor is bool &&
+        data.shareWithdrawalWithDoctor is bool &&
+        data.shareTriggersWithDoctor is bool &&
+        data.shareMatWithDoctor is bool &&
+        data.liveLocationOptIn is bool &&
+        (!('shareLiveLocationWithDoctor' in data) || data.shareLiveLocationWithDoctor is bool) &&
+        (!('shareLiveLocationWithPolice' in data) || data.shareLiveLocationWithPolice is bool) &&
+        (!('guardianCrisisShareToDoctor' in data) || data.guardianCrisisShareToDoctor is bool) &&
+        (!('guardianCrisisShareToPolice' in data) || data.guardianCrisisShareToPolice is bool) &&
+        (!('guardianCrisisNote' in data) || (data.guardianCrisisNote is string && data.guardianCrisisNote.size() <= 240)) &&
+        (!('guardianCrisisUpdatedAt' in data) || (data.guardianCrisisUpdatedAt is string && data.guardianCrisisUpdatedAt.size() <= 64)) &&
+        (!('guardianName' in data) || (data.guardianName is string && data.guardianName.size() <= 80)) &&
+        (!('guardianEmail' in data) || (data.guardianEmail is string && data.guardianEmail.size() <= 160)) &&
+        data.guardianShareMilestones is bool &&
+        data.guardianShareMoodSummary is bool &&
+        data.guardianShareHealthSummary is bool &&
+        (!('supportContactName' in data) || (data.supportContactName is string && data.supportContactName.size() <= 80)) &&
+        (!('supportContactPhone' in data) || (data.supportContactPhone is string && data.supportContactPhone.size() <= 32)) &&
+        (!('welfareOptInConsent' in data) || data.welfareOptInConsent is bool) &&
+        (!('trustedAllyName' in data) || (data.trustedAllyName is string && data.trustedAllyName.size() <= 80)) &&
+        (!('trustedAllyPhone' in data) || (data.trustedAllyPhone is string && data.trustedAllyPhone.size() <= 32)) &&
+        (!('assignedClinicianName' in data) || (data.assignedClinicianName is string && data.assignedClinicianName.size() <= 80)) &&
+        (!('welfareResponderUnit' in data) || (data.welfareResponderUnit is string && data.welfareResponderUnit.size() <= 120)) &&
+        (!('registeredWelfareAddress' in data) || (data.registeredWelfareAddress is string && data.registeredWelfareAddress.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBiometricLog(data) {
+      return data.keys().hasAll([
+        'userId', 'userName', 'sharedDoctorId', 'hr', 'baselineHr', 'hrv', 'baselineHrv',
+        'eda', 'spo2', 'respRate', 'sleepHours', 'remSleepPct', 'baselineRemPct',
+        'skinTempDev', 'stepsPerMin', 'imuTremor', 'alertTier', 'confounderFlag',
+        'flaggedMetrics', 'assessmentSummary', 'dateLabel', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'sharedDoctorId', 'hr', 'baselineHr', 'hrv', 'baselineHrv',
+          'eda', 'spo2', 'respRate', 'sleepHours', 'remSleepPct', 'baselineRemPct',
+          'skinTempDev', 'stepsPerMin', 'imuTremor', 'sleepFragmentation',
+          'overnightHrRisePct', 'overnightHrvDropPct', 'overnightSpo2Shift',
+          'overnightRespShift', 'deviceName', 'alertTier', 'confounderFlag',
+          'flaggedMetrics', 'assessmentSummary', 'dateLabel', 'createdAt'
+        ]) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.sharedDoctorId is string && data.sharedDoctorId.size() <= 128 &&
+        data.hr is number && data.hr >= 20 && data.hr <= 250 &&
+        data.baselineHr is number && data.baselineHr >= 30 && data.baselineHr <= 180 &&
+        data.hrv is number && data.hrv >= 1 && data.hrv <= 300 &&
+        data.baselineHrv is number && data.baselineHrv >= 1 && data.baselineHrv <= 300 &&
+        data.eda is number && data.eda >= 0 && data.eda <= 100 &&
+        data.spo2 is number && data.spo2 >= 50 && data.spo2 <= 100 &&
+        data.respRate is number && data.respRate >= 0 && data.respRate <= 60 &&
+        data.sleepHours is number && data.sleepHours >= 0 && data.sleepHours <= 24 &&
+        data.remSleepPct is number && data.remSleepPct >= 0 && data.remSleepPct <= 100 &&
+        data.baselineRemPct is number && data.baselineRemPct >= 0 && data.baselineRemPct <= 100 &&
+        data.skinTempDev is number && data.skinTempDev >= -5 && data.skinTempDev <= 8 &&
+        data.stepsPerMin is number && data.stepsPerMin >= 0 && data.stepsPerMin <= 300 &&
+        data.imuTremor is number && data.imuTremor >= 0 && data.imuTremor <= 10 &&
+        (!('sleepFragmentation' in data) || (data.sleepFragmentation is number && data.sleepFragmentation >= 0 && data.sleepFragmentation <= 100)) &&
+        (!('overnightHrRisePct' in data) || (data.overnightHrRisePct is number && data.overnightHrRisePct >= -100 && data.overnightHrRisePct <= 300)) &&
+        (!('overnightHrvDropPct' in data) || (data.overnightHrvDropPct is number && data.overnightHrvDropPct >= -100 && data.overnightHrvDropPct <= 100)) &&
+        (!('overnightSpo2Shift' in data) || (data.overnightSpo2Shift is number && data.overnightSpo2Shift >= -40 && data.overnightSpo2Shift <= 20)) &&
+        (!('overnightRespShift' in data) || (data.overnightRespShift is number && data.overnightRespShift <= 30 && data.overnightRespShift >= -30)) &&
+        (!('deviceName' in data) || (data.deviceName is string && data.deviceName.size() <= 80)) &&
+        data.alertTier in ['TIER_0_NORMAL', 'TIER_1_SOFT_CHECKIN', 'TIER_2_RELAPSE_RISK', 'TIER_3_CRITICAL_EMERGENCY'] &&
+        data.confounderFlag in ['NONE', 'NORMAL_ACTIVITY', 'POSSIBLE_ILLNESS_CONFOUNDER'] &&
+        data.flaggedMetrics is list && data.flaggedMetrics.size() <= 10 &&
+        (data.flaggedMetrics.size() == 0 || data.flaggedMetrics[0] is string) &&
+        data.assessmentSummary is string && data.assessmentSummary.size() >= 1 && data.assessmentSummary.size() <= 500 &&
+        data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 30 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWithdrawalLog(data) {
+      return data.keys().hasAll([
+        'userId', 'sharedDoctorId', 'tremorScore', 'hrBpm',
+        'tempCelsius', 'nauseaLevel', 'hoursSinceLastUse', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'userId', 'sharedDoctorId', 'tremorScore', 'hrBpm',
+          'tempCelsius', 'nauseaLevel', 'hoursSinceLastUse', 'notes', 'createdAt'
+        ]) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.sharedDoctorId is string && data.sharedDoctorId.size() <= 128 &&
+        data.tremorScore is number && data.tremorScore >= 0 && data.tremorScore <= 10 &&
+        data.hrBpm is number && data.hrBpm >= 30 && data.hrBpm <= 240 &&
+        data.tempCelsius is number && data.tempCelsius >= 33 && data.tempCelsius <= 43 &&
+        data.nauseaLevel is number && data.nauseaLevel >= 0 && data.nauseaLevel <= 10 &&
+        data.hoursSinceLastUse is number && data.hoursSinceLastUse >= 0 && data.hoursSinceLastUse <= 10000 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHighRiskZone(data) {
+      return data.keys().hasAll(['userId', 'label', 'latitude', 'longitude', 'radiusMeters', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'label', 'note', 'latitude', 'longitude', 'radiusMeters', 'createdAt']) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.radiusMeters is number && data.radiusMeters >= 30 && data.radiusMeters <= 5000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTriggerEntry(data) {
+      return data.keys().hasAll([
+        'userId', 'sharedDoctorId', 'place', 'mood', 'people', 'cravingLevel', 'outcome', 'createdAt'
+      ]) &&
+        data.keys().hasOnly([
+          'userId', 'sharedDoctorId', 'place', 'mood', 'people', 'cravingLevel', 'outcome', 'notes', 'createdAt'
+        ]) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.sharedDoctorId is string && data.sharedDoctorId.size() <= 128 &&
+        data.place is string && data.place.size() >= 1 && data.place.size() <= 100 &&
+        data.mood is string && data.mood.size() >= 1 && data.mood.size() <= 80 &&
+        data.people is string && data.people.size() >= 1 && data.people.size() <= 100 &&
+        data.cravingLevel is number && data.cravingLevel >= 1 && data.cravingLevel <= 10 &&
+        data.outcome in ['RIDING_WAVE', 'GROUNDED', 'REACHED_OUT', 'SLIPPED'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMatMedication(data) {
+      return data.keys().hasAll([
+        'userId', 'sharedDoctorId', 'medicationName', 'dosage',
+        'scheduleTime', 'missedCount', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'userId', 'sharedDoctorId', 'medicationName', 'dosage',
+          'scheduleTime', 'nextAppointmentLabel', 'lastTakenAtIso',
+          'missedCount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.sharedDoctorId is string && data.sharedDoctorId.size() <= 128 &&
+        data.medicationName is string && data.medicationName.size() >= 1 && data.medicationName.size() <= 100 &&
+        data.dosage is string && data.dosage.size() >= 1 && data.dosage.size() <= 60 &&
+        data.scheduleTime is string && data.scheduleTime.size() >= 1 && data.scheduleTime.size() <= 40 &&
+        (!('nextAppointmentLabel' in data) || (data.nextAppointmentLabel is string && data.nextAppointmentLabel.size() <= 120)) &&
+        (!('lastTakenAtIso' in data) || (data.lastTakenAtIso is string && data.lastTakenAtIso.size() <= 64)) &&
+        data.missedCount is number && data.missedCount >= 0 && data.missedCount <= 1000 &&
+        data.status in ['ON_TRACK', 'DUE', 'MISSED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPoliceRoster(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'assignedSupervisorId', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'assignedSupervisorId', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.assignedSupervisorId is string && data.assignedSupervisorId.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPoliceEmergencyAlert(data) {
+      return data.keys().hasAll([
+        'targetUserId', 'targetUserName', 'assignedSupervisorId',
+        'registeredAddress', 'trustedAllyContact', 'optInAuthorized',
+        'alertLabel', 'status', 'triggeredBy', 'createdAt', 'updatedAt'
+      ]) &&
+        data.keys().hasOnly([
+          'targetUserId', 'targetUserName', 'assignedSupervisorId',
+          'registeredAddress', 'trustedAllyContact', 'optInAuthorized',
+          'alertLabel', 'status', 'triggeredBy', 'createdAt', 'updatedAt',
+          'dispatchedAt', 'completedAt'
+        ]) &&
+        isValidId(data.targetUserId) &&
+        data.targetUserName is string && data.targetUserName.size() >= 1 && data.targetUserName.size() <= 80 &&
+        data.assignedSupervisorId is string && data.assignedSupervisorId.size() <= 128 &&
+        data.registeredAddress is string && data.registeredAddress.size() <= 300 &&
+        data.trustedAllyContact is string && data.trustedAllyContact.size() <= 160 &&
+        data.optInAuthorized == true &&
+        data.alertLabel == 'Unverified 48-Hour Wellness Check-In — Opt-In Authorized' &&
+        data.status in ['ACTIVE', 'DISPATCHED', 'COMPLETED'] &&
+        data.triggeredBy == 'STAGE_3_48H_OPT_IN' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('dispatchedAt' in data) || data.dispatchedAt is timestamp) &&
+        (!('completedAt' in data) || data.completedAt is timestamp);
+    }
+
+    // ---------- Collection Rules ----------
+
+    match /admins/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list, create, update, delete: if false;
+    }
+
+    match /{path=**}/private/{docId} {
+      allow list: if isAdminList();
+    }
+
+    match /users/{userId}/private/info {
+      allow get: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPrivateUserInfo(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role']) &&
+        incoming().role in ['member', 'doctor', 'supervisor'];
+      allow delete, list: if false;
+    }
+
+    match /institutionalCodes/{codeId} {
+      allow get: if isVerifiedEmail() && isValidCodeId(codeId);
+      allow list: if isAdminList();
+      allow create: if isAdmin() &&
+        isValidCodeId(codeId) &&
+        isValidInstitutionalCode(incoming(), codeId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidCodeId(codeId) &&
+        isValidInstitutionalCode(incoming(), codeId) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /userSafety/{userId} {
+      allow get: if isVerifiedEmail() && isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        ('guardianEmail' in existing() && existing().guardianEmail is string && existing().guardianEmail != '' && request.auth.token.email is string && existing().guardianEmail == request.auth.token.email.lower()) ||
+        ('assignedDoctorId' in existing() && 'doctorLocationAccess' in existing() && existing().assignedDoctorId == request.auth.uid && existing().doctorLocationAccess == true && isApprovedRole(request.auth.uid, 'doctor')) ||
+        ('assignedSupervisorId' in existing() && 'policeLocationAccess' in existing() && existing().assignedSupervisorId == request.auth.uid && existing().policeLocationAccess == true && isApprovedRole(request.auth.uid, 'supervisor'))
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().uid == request.auth.uid ||
+        ('guardianEmail' in existing() && existing().guardianEmail is string && existing().guardianEmail != '' && request.auth.token.email is string && existing().guardianEmail == request.auth.token.email.lower()) ||
+        ('assignedDoctorId' in existing() && 'doctorLocationAccess' in existing() && existing().assignedDoctorId == request.auth.uid && existing().doctorLocationAccess == true) ||
+        ('assignedSupervisorId' in existing() && 'policeLocationAccess' in existing() && existing().assignedSupervisorId == request.auth.uid && existing().policeLocationAccess == true) ||
+        isAdminList()
+      );
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserSafety(incoming(), userId) &&
+        incoming().policeDispatchStatus == 'NONE' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastActiveAt == request.time &&
+        incoming().lastResponseAt == request.time &&
+        (!('guardianCrisisShareToDoctor' in incoming()) || incoming().guardianCrisisShareToDoctor == false) &&
+        (!('guardianCrisisShareToPolice' in incoming()) || incoming().guardianCrisisShareToPolice == false) &&
+        (!('assignedSupervisorId' in incoming()) || incoming().assignedSupervisorId == '' || isApprovedRole(incoming().assignedSupervisorId, 'supervisor'));
+      allow update: if isVerifiedEmail() &&
+        isValidId(userId) &&
+        isValidUserSafety(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            (!('assignedSupervisorId' in incoming()) || incoming().assignedSupervisorId == '' || isApprovedRole(incoming().assignedSupervisorId, 'supervisor')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'userName', 'assignedDoctorId', 'assignedSupervisorId', 'guardianEmail',
+              'homeAddress', 'emergencyPhone', 'liveLocationEnabled',
+              'memberShareLocationWithDoctor', 'memberShareLocationWithPolice',
+              'doctorLocationAccess', 'policeLocationAccess',
+              'latitude', 'longitude', 'locationAccuracy', 'locationUpdatedAt',
+              'lastActiveAt', 'lastResponseAt', 'inactivityThresholdHours',
+              'policeDispatchStatus', 'policeDispatchReason', 'updatedAt'
+            ])
+          ) ||
+          (
+            'guardianEmail' in existing() &&
+            existing().guardianEmail is string &&
+            existing().guardianEmail != '' &&
+            request.auth.token.email is string &&
+            existing().guardianEmail == request.auth.token.email.lower() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'guardianCrisisShareToDoctor', 'guardianCrisisShareToPolice',
+              'doctorLocationAccess', 'policeLocationAccess',
+              'guardianCrisisNote', 'guardianCrisisUpdatedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /publicProfiles/{userId} {
+      allow get: if isVerifiedEmail() && isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        !isSupervisorRole()
+      );
+      allow list: if isVerifiedEmail();
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPublicProfile(incoming(), userId) &&
+        incoming().verified == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (
+            incoming().role == 'member' &&
+            (!('accountStatus' in incoming()) || incoming().accountStatus in ['pending', 'approved'])
+          ) ||
+          (
+            incoming().role in ['doctor', 'supervisor'] &&
+            incoming().accountStatus == 'pending' &&
+            'secretCodeId' in incoming() &&
+            isValidSecretCodeForRole(incoming().secretCodeId, incoming().role)
+          )
+        );
+      allow update: if isVerifiedEmail() &&
+        isValidId(userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'verified', 'accountStatus', 'organization', 'secretCodeId', 'updatedAt'
+            ]) &&
+            incoming().role in ['member', 'doctor', 'supervisor'] &&
+            incoming().verified is bool &&
+            (!('accountStatus' in incoming()) || incoming().accountStatus in ['pending', 'approved', 'rejected', 'revoked']) &&
+            (!('organization' in incoming()) || (incoming().organization is string && incoming().organization.size() <= 120)) &&
+            (!('secretCodeId' in incoming()) || isValidCodeId(incoming().secretCodeId))
+          ) ||
+          (
+            isValidPublicProfile(incoming(), userId) &&
+            incoming().createdAt == existing().createdAt && (
+              (
+                isOwner(userId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'displayName', 'handle', 'bio', 'sobrietyDays', 'complianceStatus',
+                  'assignedDoctorId', 'assignedSupervisorId', 'pendingWelfareMessage',
+                  'pairedWearable', 'updatedAt'
+                ]) &&
+                incoming().role == existing().role &&
+                incoming().verified == existing().verified &&
+                (
+                  (!('accountStatus' in incoming()) && !('accountStatus' in existing())) ||
+                  (('accountStatus' in incoming()) && ('accountStatus' in existing()) && incoming().accountStatus == existing().accountStatus)
+                )
+              ) ||
+              (
+                isOwner(userId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'role', 'verified', 'accountStatus', 'organization', 'secretCodeId', 'updatedAt'
+                ]) &&
+                incoming().role in ['doctor', 'supervisor'] && (
+                  (
+                    incoming().verified == true &&
+                    (!('accountStatus' in incoming()) || incoming().accountStatus == 'approved') &&
+                    isApprovedRole(userId, incoming().role)
+                  ) ||
+                  (
+                    incoming().verified == false &&
+                    incoming().accountStatus == 'pending' &&
+                    'secretCodeId' in incoming() &&
+                    isValidSecretCodeForRole(incoming().secretCodeId, incoming().role)
+                  )
+                )
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /memberIntakes/{userId} {
+      allow get: if isVerifiedEmail() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isVerifiedEmail() && (
+        existing().uid == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidMemberIntake(incoming(), userId) &&
+        incoming().status == 'pending' &&
+        incoming().submittedAt == request.time &&
+        !('reviewedAt' in incoming());
+      allow update: if isVerifiedEmail() &&
+        isValidId(userId) &&
+        incoming().uid == existing().uid && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
+            incoming().status in ['approved', 'rejected', 'revoked'] &&
+            incoming().reviewedAt == request.time
+          ) ||
+          (
+            isOwner(userId) &&
+            isValidMemberIntake(incoming(), userId) &&
+            incoming().submittedAt == existing().submittedAt &&
+            existing().status in ['rejected', 'revoked', 'pending'] &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'substanceFocus', 'sleepSchedule', 'overnightStruggles',
+              'primaryTriggers', 'homeAddress', 'emergencyPhone', 'preferredDeviceName',
+              'trustedAllyName', 'trustedAllyPhone', 'assignedClinicianName',
+              'welfareResponderUnit', 'welfareOptInConsent', 'status'
+            ])
+          )
+        );
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /verificationRequests/{userId} {
+      allow get: if isVerifiedEmail() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isVerifiedEmail() && (
+        existing().uid == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidVerificationRequest(incoming(), userId) &&
+        'secretCodeId' in incoming() &&
+        incoming().proofFileSize > 0 &&
+        isValidSecretCodeForRole(incoming().secretCodeId, incoming().requestedRole) &&
+        incoming().status == 'pending' &&
+        incoming().submittedAt == request.time &&
+        !('reviewedAt' in incoming());
+      allow update: if isVerifiedEmail() &&
+        isValidId(userId) &&
+        incoming().uid == existing().uid && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
+            incoming().status in ['approved', 'rejected', 'revoked'] &&
+            incoming().reviewedAt == request.time
+          ) ||
+          (
+            isOwner(userId) &&
+            isValidVerificationRequest(incoming(), userId) &&
+            incoming().submittedAt == existing().submittedAt &&
+            'secretCodeId' in incoming() &&
+            incoming().proofFileSize > 0 &&
+            existing().status in ['rejected', 'revoked', 'pending'] &&
+            incoming().status == 'pending' &&
+            isValidSecretCodeForRole(incoming().secretCodeId, incoming().requestedRole) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'requestedRole', 'credentialNumber', 'organization', 'secretCodeId',
+              'proofFileName', 'proofFileSize', 'proofNotes', 'status'
+            ])
+          )
+        );
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /posts/{postId} {
+      allow get: if isVerifiedEmail() && isValidId(postId) && !isSupervisorRole();
+      allow list: if isVerifiedEmail();
+      allow create: if isVerifiedEmail() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().likesCount == 0 &&
+        incoming().commentsCount == 0 &&
+        incoming().createdAt == request.time;
+      allow update: if isVerifiedEmail() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount']) &&
+            (
+              (
+                incoming().likesCount == existing().likesCount + 1 &&
+                existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+              ) ||
+              (
+                incoming().likesCount == existing().likesCount - 1 &&
+                !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+              )
+            )
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount']) &&
+            incoming().commentsCount == existing().commentsCount + 1
+          ) ||
+          (
+            existing().authorId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'topic'])
+          )
+        );
+      allow delete: if isVerifiedEmail() && isValidId(postId) && (existing().authorId == request.auth.uid || isAdmin());
+
+      match /likes/{userId} {
+        allow get: if isVerifiedEmail() && isValidId(postId) && isValidId(userId);
+        allow list: if isVerifiedEmail();
+        allow create: if isOwner(userId) &&
+          isValidId(postId) &&
+          isValidId(userId) &&
+          isValidGroupMember(incoming(), userId) &&
+          incoming().joinedAt == request.time &&
+          getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount ==
+            get(/databases/$(database)/documents/posts/$(postId)).data.likesCount + 1;
+        allow delete: if isOwner(userId) &&
+          isValidId(postId) &&
+          isValidId(userId) &&
+          getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount ==
+            get(/databases/$(database)/documents/posts/$(postId)).data.likesCount - 1;
+        allow update: if false;
+      }
+
+      match /comments/{commentId} {
+        allow get: if isVerifiedEmail() && isValidId(postId) && isValidId(commentId);
+        allow list: if isVerifiedEmail();
+        allow create: if isVerifiedEmail() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          isValidComment(incoming()) &&
+          incoming().createdAt == request.time &&
+          getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount ==
+            get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount + 1;
+        allow delete: if isVerifiedEmail() && isValidId(postId) && isValidId(commentId) && (existing().authorId == request.auth.uid || isAdmin());
+        allow update: if false;
+      }
+    }
+
+    match /groups/{groupId} {
+      allow get: if isVerifiedEmail() && isValidId(groupId);
+      allow list: if isVerifiedEmail();
+      allow create: if isVerifiedEmail() &&
+        isValidId(groupId) &&
+        isValidGroup(incoming()) &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().memberCount == 1 &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+      allow update: if isVerifiedEmail() &&
+        isValidId(groupId) &&
+        isValidGroup(incoming()) &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().createdAt == existing().createdAt && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount']) &&
+            (
+              (
+                incoming().memberCount == existing().memberCount + 1 &&
+                existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+              ) ||
+              (
+                incoming().memberCount == existing().memberCount - 1 &&
+                !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+              )
+            )
+          ) ||
+          (
+            existing().creatorId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['description', 'focus'])
+          )
+        );
+      allow delete: if isVerifiedEmail() && isValidId(groupId) && (existing().creatorId == request.auth.uid || isAdmin());
+
+      match /members/{userId} {
+        allow get: if isVerifiedEmail() && isValidId(groupId) && isValidId(userId);
+        allow list: if isVerifiedEmail();
+        allow create: if isOwner(userId) &&
+          isValidId(groupId) &&
+          isValidId(userId) &&
+          isValidGroupMember(incoming(), userId) &&
+          incoming().joinedAt == request.time &&
+          (
+            (
+              existsAfter(/databases/$(database)/documents/groups/$(groupId)) &&
+              !exists(/databases/$(database)/documents/groups/$(groupId)) &&
+              getAfter(/databases/$(database)/documents/groups/$(groupId)).data.memberCount == 1
+            ) ||
+            (
+              exists(/databases/$(database)/documents/groups/$(groupId)) &&
+              getAfter(/databases/$(database)/documents/groups/$(groupId)).data.memberCount ==
+                get(/databases/$(database)/documents/groups/$(groupId)).data.memberCount + 1
+            )
+          );
+        allow delete: if isOwner(userId) &&
+          isValidId(groupId) &&
+          isValidId(userId) &&
+          getAfter(/databases/$(database)/documents/groups/$(groupId)).data.memberCount ==
+            get(/databases/$(database)/documents/groups/$(groupId)).data.memberCount - 1;
+        allow update: if false;
+      }
+
+      match /messages/{messageId} {
+        allow get: if isVerifiedEmail() && isValidId(groupId) && isValidId(messageId) &&
+          exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+        allow list: if isVerifiedEmail() && isValidId(groupId) &&
+          exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+        allow create: if isVerifiedEmail() &&
+          isValidId(groupId) &&
+          isValidId(messageId) &&
+          exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)) &&
+          isValidGroupMessage(incoming()) &&
+          incoming().createdAt == request.time;
+        allow delete: if isVerifiedEmail() && isValidId(groupId) && isValidId(messageId) && (existing().senderId == request.auth.uid || isAdmin());
+        allow update: if false;
+      }
+    }
+
+    match /directChats/{chatId} {
+      allow get: if isVerifiedEmail() && isValidId(chatId) && (
+        existing().participantA == request.auth.uid ||
+        existing().participantB == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().participantA == request.auth.uid ||
+        existing().participantB == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(chatId) &&
+        isValidDirectChat(incoming()) &&
+        (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail() &&
+        isValidId(chatId) &&
+        isValidDirectChat(incoming()) &&
+        (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid) &&
+        incoming().participantA == existing().participantA &&
+        incoming().participantB == existing().participantB &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isVerifiedEmail() && isValidId(chatId) && isValidId(messageId) && (
+          get(/databases/$(database)/documents/directChats/$(chatId)).data.participantA == request.auth.uid ||
+          get(/databases/$(database)/documents/directChats/$(chatId)).data.participantB == request.auth.uid
+        );
+        allow list: if isVerifiedEmail() && isValidId(chatId) && (
+          get(/databases/$(database)/documents/directChats/$(chatId)).data.participantA == request.auth.uid ||
+          get(/databases/$(database)/documents/directChats/$(chatId)).data.participantB == request.auth.uid
+        );
+        allow create: if isVerifiedEmail() &&
+          isValidId(chatId) &&
+          isValidId(messageId) && (
+            get(/databases/$(database)/documents/directChats/$(chatId)).data.participantA == request.auth.uid ||
+            get(/databases/$(database)/documents/directChats/$(chatId)).data.participantB == request.auth.uid
+          ) &&
+          isValidDirectMessage(incoming()) &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /punchIns/{punchInId} {
+      allow get: if isVerifiedEmail() && isValidId(punchInId) && (
+        existing().userId == request.auth.uid ||
+        (existing().assignedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor')) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().userId == request.auth.uid ||
+        existing().assignedDoctorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(punchInId) &&
+        isValidPunchIn(incoming()) &&
+        incoming().createdAt == request.time &&
+        (!('assignedDoctorId' in incoming()) || incoming().assignedDoctorId == '' || isApprovedRole(incoming().assignedDoctorId, 'doctor'));
+      allow update, delete: if false;
+    }
+
+    match /riskAlerts/{alertId} {
+      allow get: if isVerifiedEmail() && isValidId(alertId) && (
+        existing().userId == request.auth.uid ||
+        (existing().assignedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor')) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().userId == request.auth.uid ||
+        existing().assignedDoctorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(alertId) &&
+        isValidRiskAlert(incoming()) &&
+        incoming().status == 'OPEN' &&
+        incoming().createdAt == request.time &&
+        !('resolvedAt' in incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow update: if isVerifiedEmail() &&
+        isValidId(alertId) &&
+        isValidRiskAlert(incoming()) &&
+        existing().status == 'OPEN' &&
+        incoming().status == 'RESOLVED' &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().resolvedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedBy', 'resolvedAt']) && (
+          isAdmin() ||
+          existing().userId == request.auth.uid ||
+          (existing().assignedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor'))
+        );
+      allow delete: if false;
+    }
+
+    match /welfareChecks/{checkId} {
+      allow get: if isVerifiedEmail() && isValidId(checkId) && (
+        existing().targetUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().targetUserId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isAdmin() &&
+        isValidId(checkId) &&
+        isValidWelfareCheck(incoming()) &&
+        incoming().acknowledged == false &&
+        incoming().createdAt == request.time;
+      allow update: if isVerifiedEmail() &&
+        isValidId(checkId) &&
+        isValidWelfareCheck(incoming()) &&
+        existing().targetUserId == request.auth.uid &&
+        existing().acknowledged == false &&
+        incoming().acknowledged == true &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged']);
+      allow delete: if false;
+    }
+
+    match /policeRoster/{userId} {
+      allow get: if isVerifiedEmail() && isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (existing().assignedSupervisorId == request.auth.uid && isApprovedRole(request.auth.uid, 'supervisor'))
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().uid == request.auth.uid ||
+        existing().assignedSupervisorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPoliceRoster(incoming(), userId) &&
+        incoming().updatedAt == request.time &&
+        (incoming().assignedSupervisorId == '' || isApprovedRole(incoming().assignedSupervisorId, 'supervisor'));
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPoliceRoster(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        (incoming().assignedSupervisorId == '' || isApprovedRole(incoming().assignedSupervisorId, 'supervisor'));
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /policeEmergencyAlerts/{alertId} {
+      allow get: if isVerifiedEmail() && isValidId(alertId) && (
+        existing().targetUserId == request.auth.uid ||
+        (existing().assignedSupervisorId == request.auth.uid && isApprovedRole(request.auth.uid, 'supervisor')) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().targetUserId == request.auth.uid ||
+        existing().assignedSupervisorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(alertId) &&
+        isValidPoliceEmergencyAlert(incoming()) &&
+        incoming().status == 'ACTIVE' &&
+        incoming().optInAuthorized == true &&
+        incoming().triggeredBy == 'STAGE_3_48H_OPT_IN' &&
+        incoming().alertLabel == 'Unverified 48-Hour Wellness Check-In — Opt-In Authorized' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        !('dispatchedAt' in incoming()) &&
+        !('completedAt' in incoming()) && (
+          (
+            incoming().targetUserId == request.auth.uid &&
+            exists(/databases/$(database)/documents/consentSettings/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/consentSettings/$(request.auth.uid)).data.welfareOptInConsent == true &&
+            (incoming().assignedSupervisorId == '' || isApprovedRole(incoming().assignedSupervisorId, 'supervisor'))
+          ) ||
+          isAdmin()
+        );
+      allow update: if isVerifiedEmail() &&
+        isValidId(alertId) &&
+        isValidPoliceEmergencyAlert(incoming()) &&
+        existing().status in ['ACTIVE', 'DISPATCHED'] &&
+        incoming().targetUserId == existing().targetUserId &&
+        incoming().targetUserName == existing().targetUserName &&
+        incoming().assignedSupervisorId == existing().assignedSupervisorId &&
+        incoming().registeredAddress == existing().registeredAddress &&
+        incoming().trustedAllyContact == existing().trustedAllyContact &&
+        incoming().optInAuthorized == existing().optInAuthorized &&
+        incoming().alertLabel == existing().alertLabel &&
+        incoming().triggeredBy == existing().triggeredBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().status == 'ACTIVE' &&
+            incoming().status == 'DISPATCHED' &&
+            incoming().dispatchedAt == request.time &&
+            !('completedAt' in incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'dispatchedAt']) && (
+              isAdmin() ||
+              (existing().assignedSupervisorId == request.auth.uid && isApprovedRole(request.auth.uid, 'supervisor'))
+            )
+          ) ||
+          (
+            incoming().status == 'COMPLETED' &&
+            incoming().completedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'completedAt']) && (
+              isAdmin() ||
+              existing().targetUserId == request.auth.uid ||
+              (existing().assignedSupervisorId == request.auth.uid && isApprovedRole(request.auth.uid, 'supervisor'))
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /sessionNotes/{noteId} {
+      allow get: if isVerifiedEmail() && isValidId(noteId) && (
+        existing().patientId == request.auth.uid ||
+        existing().authorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().patientId == request.auth.uid ||
+        existing().authorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(noteId) &&
+        isValidSessionNote(incoming()) &&
+        incoming().createdAt == request.time && (
+          existing == null && (
+            incoming().authorId == request.auth.uid
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    match /userQuests/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdminList();
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserQuestState(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserQuestState(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /recoveryPlans/{userId} {
+      allow get: if isVerifiedEmail() && isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (existing().assignedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor'))
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().uid == request.auth.uid ||
+        existing().assignedDoctorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidRecoveryPlan(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (!('assignedDoctorId' in incoming()) || incoming().assignedDoctorId == '' || isApprovedRole(incoming().assignedDoctorId, 'doctor'));
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidRecoveryPlan(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (!('assignedDoctorId' in incoming()) || incoming().assignedDoctorId == '' || isApprovedRole(incoming().assignedDoctorId, 'doctor'));
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /anonymousPoliceReports/{reportId} {
+      allow get: if isVerifiedEmail() && isValidId(reportId) && isAdmin();
+      allow list: if isAdminList();
+      allow create: if isVerifiedEmail() &&
+        isValidId(reportId) &&
+        isValidAnonymousPoliceReport(incoming()) &&
+        incoming().status == 'SUBMITTED' &&
+        incoming().createdAt == request.time &&
+        !('reviewedAt' in incoming()) &&
+        (incoming().routedOfficerId == '' || isApprovedRole(incoming().routedOfficerId, 'supervisor'));
+      allow update: if isVerifiedEmail() &&
+        isValidId(reportId) &&
+        isValidAnonymousPoliceReport(incoming()) &&
+        existing().status == 'SUBMITTED' &&
+        incoming().status == 'REVIEWED' &&
+        incoming().routedOfficerId == existing().routedOfficerId &&
+        incoming().targetPoliceNumber == existing().targetPoliceNumber &&
+        incoming().sourceLocation == existing().sourceLocation &&
+        incoming().sourceChannel == existing().sourceChannel &&
+        incoming().detailsSummary == existing().detailsSummary &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().reviewedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    match /consentSettings/{userId} {
+      allow get: if isVerifiedEmail() && isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (existing().sharedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor')) ||
+        ('guardianEmail' in existing() && existing().guardianEmail is string && existing().guardianEmail != '' && request.auth.token.email is string && existing().guardianEmail == request.auth.token.email.lower())
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().uid == request.auth.uid ||
+        existing().sharedDoctorId == request.auth.uid ||
+        ('guardianEmail' in existing() && existing().guardianEmail is string && existing().guardianEmail != '' && request.auth.token.email is string && existing().guardianEmail == request.auth.token.email.lower()) ||
+        isAdminList()
+      );
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidConsentSettings(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (!('guardianCrisisShareToDoctor' in incoming()) || incoming().guardianCrisisShareToDoctor == false) &&
+        (!('guardianCrisisShareToPolice' in incoming()) || incoming().guardianCrisisShareToPolice == false) &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow update: if isVerifiedEmail() &&
+        isValidId(userId) &&
+        isValidConsentSettings(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isOwner(userId) &&
+            (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor')) &&
+            (!('guardianCrisisShareToDoctor' in incoming()) || (('guardianCrisisShareToDoctor' in existing()) && incoming().guardianCrisisShareToDoctor == existing().guardianCrisisShareToDoctor) || (!('guardianCrisisShareToDoctor' in existing()) && incoming().guardianCrisisShareToDoctor == false)) &&
+            (!('guardianCrisisShareToPolice' in incoming()) || (('guardianCrisisShareToPolice' in existing()) && incoming().guardianCrisisShareToPolice == existing().guardianCrisisShareToPolice) || (!('guardianCrisisShareToPolice' in existing()) && incoming().guardianCrisisShareToPolice == false)) &&
+            (!('guardianCrisisNote' in incoming()) || (('guardianCrisisNote' in existing()) && incoming().guardianCrisisNote == existing().guardianCrisisNote) || (!('guardianCrisisNote' in existing()) && incoming().guardianCrisisNote == '')) &&
+            (!('guardianCrisisUpdatedAt' in incoming()) || (('guardianCrisisUpdatedAt' in existing()) && incoming().guardianCrisisUpdatedAt == existing().guardianCrisisUpdatedAt) || (!('guardianCrisisUpdatedAt' in existing()) && incoming().guardianCrisisUpdatedAt == ''))
+          ) ||
+          (
+            'guardianEmail' in existing() &&
+            existing().guardianEmail is string &&
+            existing().guardianEmail != '' &&
+            request.auth.token.email is string &&
+            existing().guardianEmail == request.auth.token.email.lower() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'guardianCrisisShareToDoctor', 'guardianCrisisShareToPolice',
+              'guardianCrisisNote', 'guardianCrisisUpdatedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /biometricLogs/{logId} {
+      allow get: if isVerifiedEmail() && isValidId(logId) && (
+        existing().userId == request.auth.uid ||
+        (existing().sharedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor')) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().userId == request.auth.uid ||
+        existing().sharedDoctorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(logId) &&
+        isValidBiometricLog(incoming()) &&
+        incoming().createdAt == request.time &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow update: if isVerifiedEmail() &&
+        isValidId(logId) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['sharedDoctorId']) &&
+        incoming().sharedDoctorId is string && incoming().sharedDoctorId.size() <= 128 &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow delete: if false;
+    }
+
+    match /withdrawalLogs/{logId} {
+      allow get: if isVerifiedEmail() && isValidId(logId) && (
+        existing().userId == request.auth.uid ||
+        (existing().sharedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor')) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().userId == request.auth.uid ||
+        existing().sharedDoctorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(logId) &&
+        isValidWithdrawalLog(incoming()) &&
+        incoming().createdAt == request.time &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow update: if isVerifiedEmail() &&
+        isValidId(logId) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['sharedDoctorId']) &&
+        incoming().sharedDoctorId is string && incoming().sharedDoctorId.size() <= 128 &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow delete: if false;
+    }
+
+    match /highRiskZones/{zoneId} {
+      allow get: if isVerifiedEmail() && isValidId(zoneId) && existing().userId == request.auth.uid;
+      allow list: if isVerifiedEmail() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedEmail() &&
+        isValidId(zoneId) &&
+        isValidHighRiskZone(incoming()) &&
+        incoming().createdAt == request.time;
+      allow delete: if isVerifiedEmail() && isValidId(zoneId) && existing().userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    match /triggerJournals/{entryId} {
+      allow get: if isVerifiedEmail() && isValidId(entryId) && (
+        existing().userId == request.auth.uid ||
+        (existing().sharedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor')) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().userId == request.auth.uid ||
+        existing().sharedDoctorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(entryId) &&
+        isValidTriggerEntry(incoming()) &&
+        incoming().createdAt == request.time &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow update: if isVerifiedEmail() &&
+        isValidId(entryId) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['sharedDoctorId']) &&
+        incoming().sharedDoctorId is string && incoming().sharedDoctorId.size() <= 128 &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow delete: if false;
+    }
+
+    match /matMedications/{medId} {
+      allow get: if isVerifiedEmail() && isValidId(medId) && (
+        existing().userId == request.auth.uid ||
+        (existing().sharedDoctorId == request.auth.uid && isApprovedRole(request.auth.uid, 'doctor')) ||
+        isAdmin()
+      );
+      allow list: if isVerifiedEmail() && (
+        existing().userId == request.auth.uid ||
+        existing().sharedDoctorId == request.auth.uid ||
+        isAdminList()
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(medId) &&
+        isValidMatMedication(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow update: if isVerifiedEmail() &&
+        isValidId(medId) &&
+        isValidMatMedication(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().sharedDoctorId == '' || isApprovedRole(incoming().sharedDoctorId, 'doctor'));
+      allow delete: if isVerifiedEmail() && isValidId(medId) && existing().userId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Solace Bird Icon">
+  <rect width="512" height="512" rx="112" fill="#0F172A" />
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#38BDF8" stroke-width="6" stroke-opacity="0.35" />
+  <ellipse cx="256" cy="408" rx="92" ry="16" fill="#020617" fill-opacity="0.55" />
+  <path d="M226 364 L212 396 L246 382 Z" fill="#C2410C" />
+  <path d="M256 368 L256 404 L278 378 Z" fill="#D97706" />
+  <path d="M148 242 C96 258, 90 332, 140 350 C162 358, 170 314, 162 264 Z" fill="#C2410C" />
+  <path d="M140 260 C114 272, 110 318, 140 332 C152 336, 155 304, 152 274 Z" fill="#F59E0B" />
+  <path d="M364 242 C416 258, 422 332, 372 350 C350 358, 342 314, 350 264 Z" fill="#C2410C" />
+  <path d="M372 260 C398 272, 402 318, 372 332 C360 336, 357 304, 360 274 Z" fill="#F59E0B" />
+  <path d="M182 132 C164 96, 194 88, 212 118 Z" fill="#EA580C" />
+  <path d="M330 132 C348 96, 318 88, 300 118 Z" fill="#EA580C" />
+  <path d="M242 110 C248 78, 264 78, 270 110 Z" fill="#F59E0B" />
+  <rect x="142" y="110" width="228" height="256" rx="114" fill="#EA580C" />
+  <ellipse cx="256" cy="296" rx="78" ry="62" fill="#FFF7ED" />
+  <path d="M214 286 Q232 298 250 286 M262 286 Q280 298 298 286 M234 314 Q256 328 278 314" fill="none" stroke="#FDBA74" stroke-width="6" stroke-linecap="round" />
+  <circle cx="208" cy="194" r="50" fill="#FFF7ED" />
+  <circle cx="304" cy="194" r="50" fill="#FFF7ED" />
+  <rect x="208" y="172" width="96" height="52" fill="#FFF7ED" />
+  <circle cx="208" cy="194" r="30" fill="#FFFFFF" />
+  <circle cx="208" cy="194" r="18" fill="#1E293B" />
+  <circle cx="214" cy="187" r="6" fill="#FFFFFF" />
+  <circle cx="304" cy="194" r="30" fill="#FFFFFF" />
+  <circle cx="304" cy="194" r="18" fill="#1E293B" />
+  <circle cx="310" cy="187" r="6" fill="#FFFFFF" />
+  <ellipse cx="172" cy="224" rx="14" ry="9" fill="#FB7185" fill-opacity="0.45" />
+  <ellipse cx="340" cy="224" rx="14" ry="9" fill="#FB7185" fill-opacity="0.45" />
+  <path d="M236 212 Q256 202 276 212 L256 234 Z" fill="#FBBF24" stroke="#D97706" stroke-width="3" stroke-linejoin="round" />
+  <path d="M242 222 L270 222 L256 240 Z" fill="#F59E0B" stroke="#B45309" stroke-width="3" stroke-linejoin="round" />
+  <ellipse cx="216" cy="378" rx="20" ry="10" fill="#F59E0B" />
+  <ellipse cx="296" cy="378" rx="20" ry="10" fill="#F59E0B" />
+</svg>

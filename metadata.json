@@ -1,0 +1,11 @@
+{
+  "name": "Remix Solace 2",
+  "description": "Peer-connected addiction recovery, mental health, and supervised safety platform.",
+  "requestFramePermissions": [
+    "microphone",
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
